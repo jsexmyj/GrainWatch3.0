@@ -1,4 +1,5 @@
 from typing import Any
+from functools import lru_cache
 
 from backend.infrastructure.llm.siliconflow_client import SiliconFlowLLMClient
 from backend.skills.planner_llm_strategy import PlanLLMConfig, PlanLLMStrategy
@@ -23,4 +24,17 @@ def create_siliconflow_plan_strategy(
             json_mode_supported=request["json_mode_supported"],
         )
 
-    return PlanLLMStrategy(config=config, invoke_fn=invoke_fn)
+    @lru_cache(maxsize=1)
+    def chat_model():
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=config.model,
+            api_key=llm_service.api_key,
+            base_url=llm_service.base_url,
+            async_client=llm_service.client.chat.completions,
+            temperature=config.temperature,
+            max_tokens=config.max_tokens,
+        )
+
+    return PlanLLMStrategy(config=config, invoke_fn=invoke_fn, chat_model_factory=chat_model)

@@ -2,13 +2,18 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
 from backend.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
+
+PlanModel = TypeVar("PlanModel", bound=BaseModel)
 
 
 class PlanLLMConfig(BaseModel):
@@ -45,9 +50,28 @@ class PlanLLMStrategy:
             [str, dict[str, Any]],
             Awaitable[str | dict[str, Any]] | str | dict[str, Any],
         ],
+        *,
+        chat_model_factory: Callable[[], "BaseChatModel"] | None = None,
     ):
         self.config = config
         self.invoke_fn = invoke_fn
+        self.chat_model_factory = chat_model_factory
+
+    async def generate_structured_plan(
+        self, prompt: str, schema: type[PlanModel]
+    ) -> PlanModel:
+        """按配置生成计划，并返回经过 Pydantic 校验的模型。"""
+        if self.config.mode == "json":
+            payload = await self.generate_plan_payload(prompt, schema.model_json_schema())
+            return schema.model_validate(payload)
+
+        if self.chat_model_factory is None:
+            raise ValueError("结构化规划需要配置 chat_model_factory。")
+        model = self.chat_model_factory()
+        result = await model.with_structured_output(schema, method="function_calling").ainvoke(prompt)
+        if not isinstance(result, schema):
+            raise TypeError(f"模型未返回有效的 {schema.__name__}。")
+        return result
 
     async def generate_plan_payload(
         self,

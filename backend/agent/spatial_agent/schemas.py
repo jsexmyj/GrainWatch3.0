@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from backend.agent.base_schemas import BaseAgentEvidence, BaseAgentTask, DataRef
+from backend.agent.base_schemas import BaseAgentEvidence, BaseTask, DataRef
 
 
 class ResearchPeriod(BaseModel):
@@ -22,7 +22,7 @@ class ResearchPeriod(BaseModel):
         return self
 
 
-class SpatialAgentTask(BaseAgentTask):
+class SpatialAgentTask(BaseTask):
     """主智能体委托给空间子智能体的分析任务。"""
 
     agent_name: Literal["spatial_agent"] = Field(
@@ -48,8 +48,8 @@ class SkillStep(BaseModel):
     """计划中的一次技能调用。"""
 
     step_id: str = Field(min_length=1, description="计划内唯一的调用步骤标识。")
-    skill_name: str = Field(min_length=1, description="本步骤要调用的技能名称。")
-    objective: str = Field(description="本次技能调用要完成的具体目标。")
+    skill_name: Literal["spatial_skill", "quantitative_skill"] = Field(description="本步骤要调用的技能名称。")
+    objective: str = Field(min_length=1, description="本次技能调用要完成的具体目标。")
     depends_on: list[str] = Field(
         default_factory=list,
         description="本步骤依赖的前置步骤标识，空列表表示可独立执行。",

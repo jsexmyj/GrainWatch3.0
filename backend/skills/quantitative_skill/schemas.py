@@ -47,7 +47,7 @@ class QuantitativeSkillTask(BaseSkillTask):
 class QuantitativeSkillEvidence(BaseSkillEvidence):
     """仅向上游返回事实、统计元数据和告警，不携带 GDF。"""
 
-    statistics_summary: dict[str, Any] = Field(default_factory=dict)
+    statistics_summary: dict[str, Any] = Field(default_factory=dict,discription="记录统计过程用的具体操作和数据")
     warnings: list[str] = Field(default_factory=list)
 
 

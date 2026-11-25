@@ -10,7 +10,7 @@ JSON 数据先用 SpatialAgentState.model_validate_json 恢复，避免旧版嵌
 from datetime import datetime
 from typing import Annotated, Dict, List, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 # 当前 Python 3.10 + LangGraph 0.3 使用 List/Dict，避开内置泛型的类型转换兼容问题。
 
@@ -29,8 +29,8 @@ class ReviewResult(BaseModel):
 
     status: Literal["pending", "passed", "failed"] = "pending"
     reason: str = Field(default="", description="核验依据，例如输出缺失、坐标系或单位不符。")
-    action: Literal["continue", "retry", "human", "finish", "fail"] | None = Field(
-        default=None, description="核验节点的处理决定；未核验时为空。"
+    action: Literal["continue", "retry", "replan", "human", "finish", "fail"] | None = Field(
+        default=None, description="核验节点的决定；retry 重试当前步骤，replan 重新生成完整计划。"
     )
 
 
@@ -93,21 +93,27 @@ class HumanReview(BaseModel):
 
 def merge_step_states(
     current: Dict[str, SkillExecutionState],
-    updates: Dict[str, SkillExecutionState],
+    updates: Dict[str, SkillExecutionState | None],
 ) -> Dict[str, SkillExecutionState]:
     """按步骤 ID 合并并行更新，避免不同 Skill 的结果相互覆盖。
 
-    每个更新值必须是该步骤的完整记录，而非嵌套字段的局部更新。
+    普通更新提供完整步骤记录。切换计划时用 None 删除已移除的步骤。
     同一步骤不能同时派给两个节点；串行重试可以替换它的旧记录。
     """
-    return {**current, **updates}
+    merged = current.copy()
+    for step_id, record in updates.items():
+        if record is None:
+            merged.pop(step_id, None)
+        else:
+            merged[step_id] = record
+    return merged
 
 
 class SpatialAgentState(BaseModel):
     """一次 Supervisor 委托在空间子图中的状态，可用作 StateGraph 的状态类型。
 
     current_step_ids / next_step_ids 是调度节点写入的执行批次快照。
-    修改计划后应重新计算批次；首次版本暂不支持执行中替换计划。
+    修改计划后应重新计算批次；须等在途步骤全部结束，再由节点切换至新计划。
     """
 
     task: SpatialAgentTask
@@ -117,7 +123,13 @@ class SpatialAgentState(BaseModel):
         "pending", "planning", "executing", "reviewing", "retrying",
         "waiting_human", "success", "partial", "failed",
     ] = "pending"
-    skill_plan: SkillPlan | None = None
+    current_plan: SkillPlan | None = Field(
+        default=None, validation_alias=AliasChoices("current_plan", "skill_plan"),
+        description="当前生效的技能计划。skill_plan 名称留给图节点。",
+    )
+    replan_feedback: List[ExecutionIssue] = Field(
+        default_factory=list, description="生成当前计划时的退回原因，随任务传入技能内部规划器。"
+    )
     step_states: Annotated[Dict[str, SkillExecutionState], merge_step_states] = Field(
         default_factory=dict, description="以计划 step_id 为键的步骤执行记录。"
     )
@@ -133,18 +145,27 @@ class SpatialAgentState(BaseModel):
     recovery_history: List[RecoveryRecord] = Field(default_factory=list)
     final_result: SpatialAgentEvidence | None = Field(default=None, description="汇总后交回 Supervisor 的结果。")
 
+    @property
+    def skill_plan(self) -> SkillPlan | None:
+        """兼容现有调用方通过 skill_plan 读写当前计划。"""
+        return self.current_plan
+
+    @skill_plan.setter
+    def skill_plan(self, value: SkillPlan | None) -> None:
+        self.current_plan = value
+
     def get_ready_step_ids(self) -> List[str]:
         """取得依赖已满足的候选步骤；不修改 State，也不实际派发 Skill。
 
         调度节点将返回值写入 next_step_ids，派发时移入 current_step_ids。
         核验失败的步骤必须明确获准重试且未超限，才能再次成为候选。
         """
-        if self.skill_plan is None or self.status in {
+        if self.current_plan is None or self.status in {
             "waiting_human", "success", "partial", "failed",
         }:
             return []
         ready = []
-        for step in self.skill_plan.steps:
+        for step in self.current_plan.steps:
             record = self.step_states.get(step.step_id, SkillExecutionState())
             if record.status == "pending":
                 eligible = record.attempts == 0

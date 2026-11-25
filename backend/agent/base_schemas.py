@@ -27,7 +27,7 @@ class BaseTask(BaseModel):
     """
 
     task_id: str = Field(description="任务唯一标识，用于追踪一次完整的任务执行过程")
-    objective: str = Field(description="任务目标，即当前执行者需要完成的具体工作")
+    objective: str = Field(description="任务目标")
     task_context: dict[str, Any] = Field(
         default_factory=dict,
         description="执行任务所需的外部上下文，例如用户提供的条件、业务背景或上游任务信息",
@@ -38,21 +38,6 @@ class BaseTask(BaseModel):
     constraints: dict[str, Any] = Field(
         default_factory=dict, description="任务执行过程中需要遵守的约束条件"
     )
-
-
-class BaseAgentTask(BaseTask):
-    """
-    Agent 执行的任务。
-    """
-
-    agent_name: str = Field(description="目标子 Agent 名称，例如 spatial_agent")
-    required_capabilities: list[str] = Field(
-        default_factory=list, description="完成当前任务所需要的能力或技能"
-    )  # 待修改，skill是什么格式
-    # expected_outputs: list[str] = Field(
-    #     default_factory=list,
-    #     description="主 Agent 期望收到的事实类型或结论类型",
-    # )  # 待定
 
 
 class BaseSkillTask(BaseTask):
