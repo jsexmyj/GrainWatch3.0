@@ -41,9 +41,12 @@ class LengthTool(BaseTool):
 
     # 供 Skill/Agent 语义读取的核心描述（保持英文）
     description = (
-        "Measures the geometric length (or polygon perimeter) of each feature in a GeoDataFrame. "
-        "Use this tool before distance- or length-based statistical analysis."
-        "Returns the input GeoDataFrame with an additional length field."
+        "Calculates the length or polygon perimeter of each feature in a GeoDataFrame. "
+        "Supports per-feature length measurement and overall length statistics. "
+        "Returns a vector ToolResult containing the GeoDataFrame with an additional numeric length field, and metadata containing length_field_name, feature_count, and length_unit. "
+        "The overall length can be derived directly from the generated length field "
+        "during evidence construction without additional tool calls. "
+        "Use group_aggregate only when grouped length statistics are required."
     )
 
     input_model = LengthInput
@@ -73,9 +76,13 @@ class LengthTool(BaseTool):
         mean_value = self._format_number(float(values.mean()))
         min_value = self._format_number(float(values.min()))
         max_value = self._format_number(float(values.max()))
+        length_unit = result.metadata.get("length_unit")
+        unit_suffix = f" {length_unit}" if length_unit else ""
+        if length_unit == "metre":
+            unit_suffix = "米"
         return (
-            f"长度统计结果：总长度为{total_value}，平均长度为{mean_value}，"
-            f"最短长度为{min_value}，最长长度为{max_value}。"
+            f"长度统计结果：总长度为{total_value}{unit_suffix}，平均长度为{mean_value}{unit_suffix}，"
+            f"最短长度为{min_value}{unit_suffix}，最长长度为{max_value}{unit_suffix}。"
         )
 
     async def execute(self, input_data: LengthInput) -> ToolResult:
@@ -85,6 +92,18 @@ class LengthTool(BaseTool):
         try:
             gdf = input_data.gdf
             field_name = input_data.length_field_name
+            crs = gdf.crs
+            horizontal_axes = (
+                crs.axis_info[:2] if crs is not None and crs.is_projected else []
+            )
+            length_unit = None
+            if len(horizontal_axes) == 2:
+                x_axis, y_axis = horizontal_axes
+                if (
+                    x_axis.unit_name == y_axis.unit_name
+                    and x_axis.unit_conversion_factor == y_axis.unit_conversion_factor
+                ):
+                    length_unit = x_axis.unit_name
 
             # 逐要素计算长度：
             # - 线要素：geometry.length 即为线段长度
@@ -106,6 +125,7 @@ class LengthTool(BaseTool):
                 metadata={
                     "length_field_name": field_name,
                     "feature_count": int(len(result_gdf)),
+                    "length_unit": length_unit,
                 },
             )
 

@@ -41,9 +41,10 @@ class AreaTool(BaseTool):
 
     # 供 Skill/Agent 语义读取的核心描述（保持英文）
     description = (
-        "Measures the planar area of each feature in a GeoDataFrame."
-        "Use this tool when area values are required for further analysis or reporting."
-        "Returns the input GeoDataFrame with an additional numeric area field."
+        "Measures the planar area of each feature and calculates the total area of all features in a GeoDataFrame. "
+        "Use this tool for both per-feature area measurement and overall area statistics. "
+        "Returns a vector ToolResult containing the GeoDataFrame with an additional numeric area field, and metadata containing area_field_name, feature_count, and area_unit. "
+        "No additional aggregation is required for overall area totals."
     )
 
     input_model = AreaInput
@@ -73,9 +74,14 @@ class AreaTool(BaseTool):
         mean_value = self._format_number(float(values.mean()))
         min_value = self._format_number(float(values.min()))
         max_value = self._format_number(float(values.max()))
+        area_unit = result.metadata.get("area_unit")
+        unit_suffix = f" {area_unit}" if area_unit else ""
+        if area_unit == "metre²":
+            unit_suffix = "平方米"
         return (
-            f"面积统计结果：总面积为{total_value}，平均面积为{mean_value}，"
-            f"最小面积为{min_value}，最大面积为{max_value}。"
+            f"面积统计结果：总面积为{total_value}{unit_suffix}，"
+            f"平均面积为{mean_value}{unit_suffix}，"
+            f"最小面积为{min_value}{unit_suffix}，最大面积为{max_value}{unit_suffix}。"
         )
 
     async def execute(self, input_data: AreaInput) -> ToolResult:
@@ -85,6 +91,19 @@ class AreaTool(BaseTool):
         try:
             gdf = input_data.gdf
             field_name = input_data.area_field_name
+            crs = gdf.crs
+            horizontal_axes = (
+                crs.axis_info[:2] if crs is not None and crs.is_projected else []
+            )
+            area_unit = None
+            if len(horizontal_axes) == 2:
+                x_axis, y_axis = horizontal_axes
+                if (
+                    x_axis.unit_name
+                    and x_axis.unit_name == y_axis.unit_name
+                    and x_axis.unit_conversion_factor == y_axis.unit_conversion_factor
+                ):
+                    area_unit = f"{x_axis.unit_name}²"
 
             # 逐要素计算面积
             areas = gdf.geometry.area
@@ -104,6 +123,7 @@ class AreaTool(BaseTool):
                 metadata={
                     "area_field_name": field_name,
                     "feature_count": int(len(result_gdf)),
+                    "area_unit": area_unit,
                 },
             )
 
