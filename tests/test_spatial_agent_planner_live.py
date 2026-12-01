@@ -21,7 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.agent.base_schemas import DataRef
 from backend.agent.spatial_agent.schemas import SpatialAgentTask
-from backend.agent.spatial_agent.planner import SpatialAgentPlanner
+from backend.agent.spatial_agent.nodes.planner import SpatialAgentPlanner
 from backend.infrastructure.llm.plan_strategy_factory import (
     create_siliconflow_plan_strategy,
 )

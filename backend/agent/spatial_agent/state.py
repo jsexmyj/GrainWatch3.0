@@ -40,6 +40,9 @@ class ExecutionIssue(BaseModel):
     step_id: str | None = Field(default=None, description="关联步骤；任务级问题为空。")
     message: str = Field(description="问题描述及需要补充的信息。")
     retryable: bool = Field(default=False, description="是否适合自动重试，不能仅根据此值立即重试。")
+    kind: Literal["execution", "missing_input", "plan", "fatal"] = Field(
+        default="execution", description="外部输入缺失、计划缺陷和不可恢复异常可由执行方明确标记。"
+    )
 
 
 class SkillAttempt(BaseModel):
@@ -138,7 +141,10 @@ class SpatialAgentState(BaseModel):
     execution_mode: Literal["parallel", "sequential"] = Field(
         default="parallel", description="parallel 允许就绪步骤并行；sequential 每次只取一个。"
     )
-    max_retries: int = Field(default=2, ge=0, description="每步最多额外重试次数，不包含首次调用。")
+    max_retries: int = Field(
+        default=2, ge=0, description="步骤重试和子图整轮重规划各自的次数上限。"
+    )
+    replan_count: int = Field(default=0, ge=0, description="本次子图运行已完成的重规划次数。")
     current_issues: List[ExecutionIssue] = Field(default_factory=list)
     review: ReviewResult = Field(default_factory=ReviewResult, description="整个任务的最终核验。")
     human_review: HumanReview = Field(default_factory=HumanReview)

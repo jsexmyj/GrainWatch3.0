@@ -50,6 +50,9 @@ class SkillStep(BaseModel):
     step_id: str = Field(min_length=1, description="计划内唯一的调用步骤标识。")
     skill_name: Literal["spatial_skill", "quantitative_skill"] = Field(description="本步骤要调用的技能名称。")
     objective: str = Field(min_length=1, description="本次技能调用要完成的具体目标。")
+    required_evidence: list[str] = Field(
+        default_factory=list, description="本步必须返回的结果字段、事实标签或产物名称。"
+    )
     depends_on: list[str] = Field(
         default_factory=list,
         description="本步骤依赖的前置步骤标识，空列表表示可独立执行。",
