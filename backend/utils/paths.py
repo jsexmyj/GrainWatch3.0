@@ -37,6 +37,7 @@ class PathManager:
         self._root = project_root
 
         # 一级目录
+        self.env = project_root / ".env"
         self.backend = project_root / "backend"
         self.data = project_root / "data"
         self.logs = project_root / "LOGS"
