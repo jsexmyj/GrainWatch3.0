@@ -1,7 +1,14 @@
 from pathlib import Path
 from typing import Any
 
-from backend.agent.base_schemas import DataRef
+from pydantic import ValidationError
+
+from backend.agent.base_schemas import (
+    DataRef,
+    ResearchPeriod,
+    SpatialCoverage,
+    build_spatial_coverage_from_scope,
+)
 from backend.infrastructure.gis.base_schemas import FileResource
 from backend.infrastructure.tool_manager.loader import ToolLoader
 from backend.infrastructure.tool_manager.manager import ToolManager
@@ -68,10 +75,9 @@ class SpatialSkill:
         task: SpatialSkillTask, execution: ExecutionResult
     ) -> SpatialSkillEvidence:
         successful_results = [result for result in execution.results if result.success]
-        # final_result = successful_results[-1] if successful_results else None
         facts: list[str] = []
         for result in successful_results:
-            fact = result.fact
+            fact = result.fact or SpatialSkill._build_fallback_fact(result)
             if fact:
                 facts.append(fact)
 
@@ -93,7 +99,7 @@ class SpatialSkill:
             source_skill="spatial_skill",
             status=status,
             summary=(
-                "".join(facts) if facts else "本次空间流程未产出可供复用的关键事实。"
+                "；".join(facts) if facts else "本次空间流程未产出可供复用的关键事实。"
             ),
             facts=facts,
             output_refs=output_refs,
@@ -106,6 +112,9 @@ class SpatialSkill:
             },
             operation_summary={
                 "operations": operations,
+                "result": {
+                    "output_ref_ids": [ref.data_path for ref in output_refs],
+                },
             },
         )
         logger.info(
@@ -176,12 +185,36 @@ class SpatialSkill:
             data_type="file",
             data_path=normalized_path,
             data_name=file_name,
+            data_period=SpatialSkill._required_data_period(task),
+            spatial_coverage=SpatialSkill._required_spatial_coverage(task),
             metadata={
                 "tool_name": result.tool_name,
                 **result.metadata,
                 **file_metadata,
             },
         )
+
+    @staticmethod
+    def _required_data_period(task: SpatialSkillTask) -> ResearchPeriod | None:
+        raw_period = task.task_context.get(
+            "required_data_period"
+        ) or task.task_context.get("research_period")
+        if not isinstance(raw_period, dict):
+            return None
+        try:
+            return ResearchPeriod.model_validate(raw_period)
+        except ValidationError:
+            return None
+
+    @staticmethod
+    def _required_spatial_coverage(task: SpatialSkillTask) -> SpatialCoverage | None:
+        raw_coverage = task.task_context.get("required_spatial_coverage")
+        if isinstance(raw_coverage, dict):
+            try:
+                return SpatialCoverage.model_validate(raw_coverage)
+            except ValidationError:
+                pass
+        return build_spatial_coverage_from_scope(task.analysis_scope)
 
     @staticmethod
     def _to_project_relative_path(path_value: str) -> str:
@@ -210,3 +243,19 @@ class SpatialSkill:
         operation: dict[str, Any] = {"operation": result.tool_name}
         operation.update(result.metadata or {})
         return operation
+
+    @staticmethod
+    def _build_fallback_fact(result: ToolResult) -> str:
+        metadata = result.metadata or {}
+        if result.tool_name == "buffer":
+            distance = metadata.get("distance") or metadata.get("distance_applied")
+            unit = metadata.get("unit") or "米"
+            if distance is not None:
+                return f"已对目标空间对象构建{distance}{unit}缓冲区。"
+            return "已对目标空间对象完成缓冲区构建。"
+        if result.tool_name == "vector_write":
+            file_name = SpatialSkill._extract_file_name(result.data)
+            if file_name:
+                return f"已生成空间成果文件 {file_name}。"
+            return "已生成空间成果文件。"
+        return ""

@@ -1,7 +1,15 @@
 from pathlib import Path
 from typing import Any
 
-from backend.agent.base_schemas import BaseSkillTask, DataRef
+from pydantic import ValidationError
+
+from backend.agent.base_schemas import (
+    BaseSkillTask,
+    DataRef,
+    ResearchPeriod,
+    SpatialCoverage,
+    build_spatial_coverage_from_scope,
+)
 from backend.infrastructure.gis.base_schemas import FileResource
 from backend.infrastructure.tool_manager.base import ToolResult
 from backend.infrastructure.tool_manager.loader import ToolLoader
@@ -98,7 +106,7 @@ class QuantitativeSkill:
                 reference = QuantitativeSkill._file_reference(task, result, index)
                 if reference:
                     output_refs.append(reference)
-        evidence =  QuantitativeSkillEvidence(
+        evidence = QuantitativeSkillEvidence(
             task_id=task.task_id,
             source_skill="quantitative_skill",
             status=status,
@@ -120,7 +128,9 @@ class QuantitativeSkill:
                 ],
             },
         )
-        logger.debug("定量统计skill返回的evidence：%s",evidence.model_dump_json(indent=2))
+        logger.debug(
+            "定量统计skill返回的evidence：%s", evidence.model_dump_json(indent=2)
+        )
         return evidence
 
     @staticmethod
@@ -146,6 +156,8 @@ class QuantitativeSkill:
             data_type="file",
             data_path=normalized,
             data_name=resource.get("file_name") or Path(normalized).name,
+            data_period=QuantitativeSkill._required_data_period(task),
+            spatial_coverage=QuantitativeSkill._required_spatial_coverage(task),
             metadata={
                 "tool_name": result.tool_name,
                 **result.metadata,
@@ -157,3 +169,27 @@ class QuantitativeSkill:
                 },
             },
         )
+
+    @staticmethod
+    def _required_data_period(task: QuantitativeSkillTask) -> ResearchPeriod | None:
+        raw_period = task.task_context.get(
+            "required_data_period"
+        ) or task.task_context.get("research_period")
+        if not isinstance(raw_period, dict):
+            return None
+        try:
+            return ResearchPeriod.model_validate(raw_period)
+        except ValidationError:
+            return None
+
+    @staticmethod
+    def _required_spatial_coverage(
+        task: QuantitativeSkillTask,
+    ) -> SpatialCoverage | None:
+        raw_coverage = task.task_context.get("required_spatial_coverage")
+        if isinstance(raw_coverage, dict):
+            try:
+                return SpatialCoverage.model_validate(raw_coverage)
+            except ValidationError:
+                pass
+        return build_spatial_coverage_from_scope(task.analysis_scope)

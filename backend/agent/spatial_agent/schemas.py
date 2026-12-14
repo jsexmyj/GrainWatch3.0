@@ -6,20 +6,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from backend.agent.base_schemas import BaseAgentEvidence, BaseTask, DataRef
-
-
-class ResearchPeriod(BaseModel):
-    """空间分析所覆盖的数据时间范围，允许仅指定一端。"""
-
-    start: date | None = Field(default=None, description="研究时段的起始日期，含当天。")
-    end: date | None = Field(default=None, description="研究时段的结束日期，含当天。")
-
-    @model_validator(mode="after")
-    def validate_dates(self) -> "ResearchPeriod":
-        if self.start and self.end and self.start > self.end:
-            raise ValueError("研究起始日期不能晚于结束日期。")
-        return self
+from backend.agent.base_schemas import (
+    BaseAgentEvidence,
+    BaseTask,
+    DataRef,
+    ResearchPeriod,
+)
 
 
 class SpatialAgentTask(BaseTask):
@@ -48,7 +40,9 @@ class SkillStep(BaseModel):
     """计划中的一次技能调用。"""
 
     step_id: str = Field(min_length=1, description="计划内唯一的调用步骤标识。")
-    skill_name: Literal["spatial_skill", "quantitative_skill"] = Field(description="本步骤要调用的技能名称。")
+    skill_name: Literal["spatial_skill", "quantitative_skill"] = Field(
+        description="本步骤要调用的技能名称。"
+    )
     objective: str = Field(min_length=1, description="本次技能调用要完成的具体目标。")
     required_evidence: list[str] = Field(
         default_factory=list, description="本步必须返回的结果字段、事实标签或产物名称。"

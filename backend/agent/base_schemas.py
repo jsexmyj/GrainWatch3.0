@@ -1,6 +1,71 @@
-from typing import Any, Literal, Optional
+from datetime import date
+from typing import Any, Literal, Mapping, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+class ResearchPeriod(BaseModel):
+    """空间分析所覆盖的数据时间范围，允许仅指定一端。"""
+
+    start: date | None = Field(default=None, description="研究时段的起始日期，含当天。")
+    end: date | None = Field(default=None, description="研究时段的结束日期，含当天。")
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "ResearchPeriod":
+        if self.start and self.end and self.start > self.end:
+            raise ValueError("研究起始日期不能晚于结束日期。")
+        return self
+
+
+class SpatialCoverage(BaseModel):
+    """数据实际覆盖范围，用于后续跨证据核验。"""
+
+    bbox: list[float] | None = Field(
+        default=None,
+        description="覆盖范围边界框 [minx, miny, maxx, maxy]。",
+    )
+    admin_codes: list[str] = Field(
+        default_factory=list,
+        description="覆盖范围对应的行政区划代码。",
+    )
+
+    @model_validator(mode="after")
+    def validate_bbox(self) -> "SpatialCoverage":
+        if self.bbox is not None and len(self.bbox) != 4:
+            raise ValueError("bbox 必须是 [minx, miny, maxx, maxy] 四元组。")
+        return self
+
+
+def build_spatial_coverage_from_scope(
+    analysis_scope: Mapping[str, Any] | None,
+) -> SpatialCoverage | None:
+    """从任务范围中提取最小可用的覆盖信息。"""
+    if not analysis_scope:
+        return None
+
+    payload: dict[str, Any] = {}
+    bbox = analysis_scope.get("bbox")
+    if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+        payload["bbox"] = [float(item) for item in bbox]
+
+    raw_codes = (
+        analysis_scope.get("admin_codes")
+        or analysis_scope.get("admin_code")
+        or analysis_scope.get("research_admin_codes")
+        or analysis_scope.get("research_admin_code")
+    )
+    if isinstance(raw_codes, str):
+        code = raw_codes.strip()
+        if code:
+            payload["admin_codes"] = [code]
+    elif isinstance(raw_codes, (list, tuple, set)):
+        codes = [str(code).strip() for code in raw_codes if str(code).strip()]
+        if codes:
+            payload["admin_codes"] = codes
+
+    if not payload:
+        return None
+    return SpatialCoverage.model_validate(payload)
 
 
 class DataRef(BaseModel):
@@ -14,6 +79,13 @@ class DataRef(BaseModel):
     )
     data_path: str = Field(description="数据的相对路径")
     data_name: str = Field(description="数据的名称")
+    data_period: ResearchPeriod | None = Field(
+        default=None, description="数据实际覆盖的时间范围。"
+    )
+    spatial_coverage: SpatialCoverage | None = Field(
+        default=None,
+        description="数据实际覆盖区域，包含 bbox 和行政区划代码。",
+    )
     metadata: dict[str, Any] = Field(
         default_factory=dict, description="坐标系、字段说明、时间范围等附加信息。"
     )
@@ -32,10 +104,10 @@ class BaseTask(BaseModel):
         default_factory=dict,
         description="执行任务所需的外部上下文，例如用户提供的条件、业务背景或上游任务信息",
     )
-    input_refs: list[DataRef] = Field(
+    input_refs: Optional[list[DataRef]] = Field(
         default_factory=list, description="用户提供的输入数据引用"
     )
-    constraints: dict[str, Any] = Field(
+    constraints: Optional[dict[str, Any]] = Field(
         default_factory=dict, description="任务执行过程中需要遵守的约束条件"
     )
 

@@ -1,9 +1,22 @@
 """从当前计划的 Skill 结果直接汇总空间证据。"""
 
-from backend.agent.base_schemas import DataRef
+from backend.agent.base_schemas import DataRef, build_spatial_coverage_from_scope
 from backend.agent.spatial_agent.schemas import SpatialAgentEvidence
 from backend.agent.spatial_agent.state import SpatialAgentState
 from backend.skills.quantitative_skill.schemas import QuantitativeSkillEvidence
+
+
+def _fill_ref_defaults(
+    ref: DataRef,
+    default_period,
+    default_coverage,
+) -> DataRef:
+    update = {}
+    if ref.data_period is None and default_period is not None:
+        update["data_period"] = default_period
+    if ref.spatial_coverage is None and default_coverage is not None:
+        update["spatial_coverage"] = default_coverage
+    return ref.model_copy(update=update) if update else ref
 
 
 def build_evidence(state: SpatialAgentState) -> dict[str, SpatialAgentEvidence]:
@@ -11,6 +24,8 @@ def build_evidence(state: SpatialAgentState) -> dict[str, SpatialAgentEvidence]:
     facts: list[str] = []
     refs: dict[str, DataRef] = {}
     warnings: list[str] = []
+    default_period = state.task.research_period
+    default_coverage = build_spatial_coverage_from_scope(state.task.analysis_scope)
     errors = [issue.message for issue in state.current_issues]
     steps = state.current_plan.steps if state.current_plan else []
     for step in steps:
@@ -25,7 +40,10 @@ def build_evidence(state: SpatialAgentState) -> dict[str, SpatialAgentEvidence]:
             continue
         facts.extend(evidence.facts)
         for ref in evidence.output_refs:
-            refs.setdefault(ref.data_id, ref)
+            refs.setdefault(
+                ref.data_id,
+                _fill_ref_defaults(ref, default_period, default_coverage),
+            )
         if evidence.error:
             errors.append(evidence.error)
         if isinstance(evidence, QuantitativeSkillEvidence):

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING, Any
 
+from backend.agent.base_schemas import build_spatial_coverage_from_scope
 from backend.agent.spatial_agent.schemas import SkillStep
 from backend.agent.spatial_agent.state import (
     ExecutionIssue,
@@ -33,7 +34,12 @@ def _task_arguments(
     inputs = {ref.data_id: ref for ref in task.input_refs}
     context = dict(task.task_context)
     if task.research_period is not None:
-        context["research_period"] = task.research_period.model_dump(mode="json")
+        period_payload = task.research_period.model_dump(mode="json")
+        context["research_period"] = period_payload
+        context["required_data_period"] = period_payload
+    coverage = build_spatial_coverage_from_scope(task.analysis_scope)
+    if coverage is not None:
+        context["required_spatial_coverage"] = coverage.model_dump(mode="json")
     if step.depends_on:
         context["dependency_facts"] = {}
         for parent in step.depends_on:
@@ -58,7 +64,9 @@ def _task_arguments(
 class SkillRunner:
     """串行执行空间和量化技能，独立步骤可在其他步骤失败后继续执行。"""
 
-    def __init__(self, spatial_skill: "SpatialSkill", quantitative_skill: "QuantitativeSkill"):
+    def __init__(
+        self, spatial_skill: "SpatialSkill", quantitative_skill: "QuantitativeSkill"
+    ):
         self.spatial_skill = spatial_skill
         self.quantitative_skill = quantitative_skill
 
@@ -73,7 +81,11 @@ class SkillRunner:
         issues = list(state.current_issues)
         for sid in order.static_order():
             step = steps[sid]
-            blocked = [parent for parent in step.depends_on if results[parent].status != "success"]
+            blocked = [
+                parent
+                for parent in step.depends_on
+                if results[parent].status != "success"
+            ]
             if blocked:
                 results[sid] = SkillExecutionState(
                     status="skipped", errors=["前置步骤未成功：" + "、".join(blocked)]
@@ -87,15 +99,21 @@ class SkillRunner:
                 arguments = _task_arguments(state, step, results)
                 # 顺序等待每个 Skill 返回，后续步骤才能读到它生成的文件引用。
                 if step.skill_name == "spatial_skill":
-                    evidence = await self.spatial_skill.execute(SpatialSkillTask(**arguments))
+                    evidence = await self.spatial_skill.execute(
+                        SpatialSkillTask(**arguments)
+                    )
                 else:
-                    evidence = await self.quantitative_skill.execute(QuantitativeSkillTask(**arguments))
+                    evidence = await self.quantitative_skill.execute(
+                        QuantitativeSkillTask(**arguments)
+                    )
                 error = evidence.error
             except Exception as exc:
                 logger.exception("技能 %s 执行失败，step_id=%s", step.skill_name, sid)
                 error = str(exc) or type(exc).__name__
                 if isinstance(exc, FileNotFoundError):
-                    issue = ExecutionIssue(step_id=sid, message=error, kind="missing_input")
+                    issue = ExecutionIssue(
+                        step_id=sid, message=error, kind="missing_input"
+                    )
                 elif isinstance(exc, TimeoutError):
                     issue = ExecutionIssue(step_id=sid, message=error, retryable=True)
                 elif isinstance(exc, QuantitativeDataError):
