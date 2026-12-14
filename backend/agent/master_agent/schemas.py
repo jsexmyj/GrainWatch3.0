@@ -18,25 +18,19 @@ class UserRequest(BaseModel):
     )
 
 
-# 待定，有state管理
 class PlanningContext(BaseModel):
     """提供给 Supervisor Planner 的规划上下文。"""
 
-    current_request: UserRequest
-
     conversation_summary: str = Field(
         default="",
-        description="此前对话中与当前任务有关的摘要，对话变长时使用",
+        description="对话摘要，当前阶段可保持为空以便后续扩展。",
     )
-
     confirmed_requirements: dict[str, Any] = Field(
         default_factory=dict,
         description="此前已经确认、当前仍然有效的条件",
     )
-
     relevant_history: list[str] = Field(
-        default_factory=list,
-        description="与本轮任务有关的近期对话信息",
+        default_factory=list, description="本轮与近期对话的上下文信息。"
     )
 
 

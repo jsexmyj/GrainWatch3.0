@@ -383,7 +383,7 @@ class SpatialAgentReviewer:
                     reason=state.human_review.question or "等待 Supervisor 回复。",
                 ),
             }
-        if state.status == "waiting_human" and state.human_review.decision == "retry":
+        if state.status == "waiting_human" and state.human_review.decision == "replan":
             return {
                 "status": "planning",
                 "review": ReviewResult(

@@ -28,9 +28,14 @@ class ReviewResult(BaseModel):
     """记录一步或整个任务的核验结论，以及下一步处理建议。"""
 
     status: Literal["pending", "passed", "failed"] = "pending"
-    reason: str = Field(default="", description="核验依据，例如输出缺失、坐标系或单位不符。")
-    action: Literal["continue", "retry", "replan", "human", "finish", "fail"] | None = Field(
-        default=None, description="核验节点的决定；retry 重试当前步骤，replan 重新生成完整计划。"
+    reason: str = Field(
+        default="", description="核验依据，例如输出缺失、坐标系或单位不符。"
+    )
+    action: Literal["continue", "retry", "replan", "human", "finish", "fail"] | None = (
+        Field(
+            default=None,
+            description="核验节点的决定；retry 重试当前步骤，replan 重新生成完整计划。",
+        )
     )
 
 
@@ -39,9 +44,12 @@ class ExecutionIssue(BaseModel):
 
     step_id: str | None = Field(default=None, description="关联步骤；任务级问题为空。")
     message: str = Field(description="问题描述及需要补充的信息。")
-    retryable: bool = Field(default=False, description="是否适合自动重试，不能仅根据此值立即重试。")
+    retryable: bool = Field(
+        default=False, description="是否适合自动重试，不能仅根据此值立即重试。"
+    )
     kind: Literal["execution", "missing_input", "plan", "fatal"] = Field(
-        default="execution", description="外部输入缺失、计划缺陷和不可恢复异常可由执行方明确标记。"
+        default="execution",
+        description="外部输入缺失、计划缺陷和不可恢复异常可由执行方明确标记。",
     )
 
 
@@ -61,11 +69,16 @@ class SkillAttempt(BaseModel):
 class SkillExecutionState(BaseModel):
     """一个计划步骤的当前进度及历次调用摘要，由该步骤的执行者独占更新。"""
 
-    status: Literal["pending", "running", "success", "partial", "failed", "skipped"] = "pending"
-    attempts: int = Field(default=0, ge=0, description="已启动调用次数；首次调用前为 0。")
+    status: Literal["pending", "running", "success", "partial", "failed", "skipped"] = (
+        "pending"
+    )
+    attempts: int = Field(
+        default=0, ge=0, description="已启动调用次数；首次调用前为 0。"
+    )
     review: ReviewResult = Field(default_factory=ReviewResult)
     evidence: SpatialSkillEvidence | QuantitativeSkillEvidence | None = Field(
-        default=None, description="最近一次调用的证据；重试开始时清空，旧证据保存在 history。"
+        default=None,
+        description="最近一次调用的证据；重试开始时清空，旧证据保存在 history。",
     )
     output_refs: List[DataRef] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list, description="历次错误摘要。")
@@ -91,7 +104,7 @@ class HumanReview(BaseModel):
     step_ids: List[str] = Field(default_factory=list)
     question: str | None = None
     feedback: str | None = None
-    decision: Literal["retry", "accept", "abort"] | None = None
+    decision: Literal["replan", "continue", "abort"] | None = None
 
 
 def merge_step_states(
@@ -120,36 +133,61 @@ class SpatialAgentState(BaseModel):
     """
 
     task: SpatialAgentTask
-    run_id: str = Field(min_length=1, description="本次运行 ID，由调用方创建，用于关联数据库记录。")
-    session_id: str | None = Field(default=None, description="用户会话 ID；完整会话由 Supervisor 管理。")
+    run_id: str = Field(
+        min_length=1, description="本次运行 ID，由调用方创建，用于关联数据库记录。"
+    )
+    message_id: str = Field(min_length=1, description="本轮消息标识。")
+    session_id: str | None = Field(
+        default=None, description="用户会话 ID；完整会话由 Supervisor 管理。"
+    )
     status: Literal[
-        "pending", "planning", "executing", "reviewing", "retrying",
-        "waiting_human", "success", "partial", "failed",
+        "pending",
+        "planning",
+        "executing",
+        "reviewing",
+        "retrying",
+        "waiting_human",
+        "success",
+        "partial",
+        "failed",
     ] = "pending"
     current_plan: SkillPlan | None = Field(
-        default=None, validation_alias=AliasChoices("current_plan", "skill_plan"),
+        default=None,
+        validation_alias=AliasChoices("current_plan", "skill_plan"),
         description="当前生效的技能计划。skill_plan 名称留给图节点。",
     )
     replan_feedback: List[ExecutionIssue] = Field(
-        default_factory=list, description="生成当前计划时的退回原因，随任务传入技能内部规划器。"
+        default_factory=list,
+        description="生成当前计划时的退回原因，随任务传入技能内部规划器。",
     )
     step_states: Annotated[Dict[str, SkillExecutionState], merge_step_states] = Field(
         default_factory=dict, description="以计划 step_id 为键的步骤执行记录。"
     )
-    current_step_ids: List[str] = Field(default_factory=list, description="本批正在执行或等待核验的步骤。")
-    next_step_ids: List[str] = Field(default_factory=list, description="已选定、下一批准备派发的步骤。")
+    current_step_ids: List[str] = Field(
+        default_factory=list, description="本批正在执行或等待核验的步骤。"
+    )
+    next_step_ids: List[str] = Field(
+        default_factory=list, description="已选定、下一批准备派发的步骤。"
+    )
     execution_mode: Literal["parallel", "sequential"] = Field(
-        default="parallel", description="parallel 允许就绪步骤并行；sequential 每次只取一个。"
+        default="parallel",
+        description="parallel 允许就绪步骤并行；sequential 每次只取一个。",
     )
     max_retries: int = Field(
         default=2, ge=0, description="步骤重试和子图整轮重规划各自的次数上限。"
     )
-    replan_count: int = Field(default=0, ge=0, description="本次子图运行已完成的重规划次数。")
+    replan_count: int = Field(
+        default=0, ge=0, description="本次子图运行已完成的重规划次数。"
+    )
     current_issues: List[ExecutionIssue] = Field(default_factory=list)
-    review: ReviewResult = Field(default_factory=ReviewResult, description="整个任务的最终核验。")
+    review: ReviewResult = Field(
+        default_factory=ReviewResult, description="整个任务的最终核验。"
+    )
     human_review: HumanReview = Field(default_factory=HumanReview)
     recovery_history: List[RecoveryRecord] = Field(default_factory=list)
-    final_result: SpatialAgentEvidence | None = Field(default=None, description="汇总后交回 Supervisor 的结果。")
+    final_result: SpatialAgentEvidence | None = Field(
+        default=None, description="汇总后交回 Supervisor 的结果。"
+    )
 
     @property
     def skill_plan(self) -> SkillPlan | None:
@@ -167,7 +205,10 @@ class SpatialAgentState(BaseModel):
         核验失败的步骤必须明确获准重试且未超限，才能再次成为候选。
         """
         if self.current_plan is None or self.status in {
-            "waiting_human", "success", "partial", "failed",
+            "waiting_human",
+            "success",
+            "partial",
+            "failed",
         }:
             return []
         ready = []
