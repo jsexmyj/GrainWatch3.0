@@ -12,7 +12,7 @@ from backend.agent.knowledge_agent.schemas import (
 )
 from backend.agent.master_agent.schemas import (
     EvidenceBundle,
-    PlanningContext,
+    MessageContext,
     UserRequest,
 )
 from backend.agent.spatial_agent.schemas import (
@@ -73,7 +73,7 @@ class SupervisorState(BaseModel):
     run_id: str = Field(min_length=1, description="本轮 Supervisor 运行标识。")
 
     user_request: UserRequest
-    planning_context: PlanningContext
+    planning_context: MessageContext
 
     status: Literal[
         "pending",
@@ -87,17 +87,15 @@ class SupervisorState(BaseModel):
         "partial",
         "failed",
     ] = "pending"
-    # 修改
     current_step: Literal[
-        "collect_context",
         "plan_tasks",
-        "dispatch_tasks",
-        "wait_agent_results",
-        "validate_evidence",
+        "run_spatial_agent",
+        "run_policy",
+        "review_evidence",
         "request_human_feedback",
         "generate_report",
         "finish",
-    ] = "collect_context"
+    ] = "plan_tasks"
 
     delegated_tasks: DelegatedTasks = Field(default_factory=DelegatedTasks)
 

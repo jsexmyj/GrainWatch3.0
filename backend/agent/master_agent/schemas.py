@@ -18,7 +18,7 @@ class UserRequest(BaseModel):
     )
 
 
-class PlanningContext(BaseModel):
+class MessageContext(BaseModel):
     """提供给 Supervisor Planner 的规划上下文。"""
 
     conversation_summary: str = Field(
