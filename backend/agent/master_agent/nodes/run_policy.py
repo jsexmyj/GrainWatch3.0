@@ -20,6 +20,6 @@ async def run_policy(state: SupervisorState) -> dict[str, Any]:
     logger.info("占位派发 policy_task task_id=%s run_id=%s", task.task_id, state.run_id)
     return {
         "status": "waiting_agents",
-        "current_step": "review_evidence",
+        "next_step": "review_evidence",
         "updated_at": datetime.now(),
     }

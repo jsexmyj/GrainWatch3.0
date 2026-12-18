@@ -160,6 +160,22 @@ Spatial Agent 内部的 Skill 选择、依赖检查和执行顺序，
 
 重规划的目标是修复当前方案，而不是无条件地重复全部任务。
 
+# 七、结构化输出约束
+
+你必须输出与 DelegatedTasks 一致的结构：
+- clarification_question: 可选字符串。
+- spatial_task: 可选。
+- policy_task: 可选。
+
+当信息足以规划时：
+- clarification_question 设为 null。
+- 按需返回 spatial_task / policy_task（至少一个）。
+
+当关键信息不足以开始委托时：
+- clarification_question 必须给出人工需要补充的信息以支撑任务规划。
+- spatial_task 和 policy_task 必须都为 null。
+- 不要编造任务细节来“凑出”委托。
+
 """
 
 

@@ -12,6 +12,18 @@ logger = get_logger("master_agent.run_spatial_agent")
 async def run_spatial_agent(state: SupervisorState) -> dict[str, Any]:
     """预留节点：先模拟进入并推进主流程状态。"""
 
+    # 预留：未来接入空间子图后，子图可能回传等待人工补充状态。
+    if (
+        state.status == "waiting_human"
+        or state.next_step == "request_human_feedback"
+        or state.human_feedback.status == "waiting"
+    ):
+        return {
+            "status": "waiting_human",
+            "next_step": "request_human_feedback",
+            "updated_at": datetime.now(),
+        }
+
     task = state.delegated_tasks.spatial_task
     if task is None:
         logger.info("未分配 spatial_task，跳过空间子智能体派发。")
@@ -27,6 +39,6 @@ async def run_spatial_agent(state: SupervisorState) -> dict[str, Any]:
     )
     return {
         "status": "waiting_agents",
-        "current_step": next_step,
+        "next_step": next_step,
         "updated_at": datetime.now(),
     }

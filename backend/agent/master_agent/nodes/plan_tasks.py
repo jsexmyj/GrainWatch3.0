@@ -57,7 +57,7 @@ class SupervisorPlanner:
         if state.human_feedback.status == "waiting":
             return {
                 "status": "waiting_human",
-                "current_step": "request_human_feedback",
+                "next_step": "request_human_feedback",
                 "updated_at": datetime.now(),
             }
 
@@ -69,7 +69,7 @@ class SupervisorPlanner:
             )
             return {
                 "status": "failed",
-                "current_step": "finish",
+                "next_step": "finish",
                 "issues": [*state.issues, issue],
                 "updated_at": datetime.now(),
             }
@@ -84,7 +84,7 @@ class SupervisorPlanner:
             )
             return {
                 "status": "failed",
-                "current_step": "finish",
+                "next_step": "finish",
                 "issues": [*state.issues, issue],
                 "updated_at": datetime.now(),
             }
@@ -104,6 +104,11 @@ class SupervisorPlanner:
                 replan_feedback=replan_feedback,
                 previous_plan=previous_plan,
             )
+            logger.info(
+                "Supervisor 节点：规划任务成功，message_id=%s,任务delegated_tasks=%s",
+                state.message_id,
+                delegated_tasks.model_dump_json(indent=2),
+            )
         except Exception as exc:
             logger.exception("Supervisor 任务规划失败，message_id=%s", state.message_id)
             issue = SupervisorIssue(
@@ -113,8 +118,26 @@ class SupervisorPlanner:
             )
             return {
                 "status": "failed",
-                "current_step": "finish",
+                "next_step": "finish",
                 "issues": [*state.issues, issue],
+                "updated_at": datetime.now(),
+            }
+
+        if delegated_tasks.clarification_question:
+            issue = SupervisorIssue(
+                stage="planning",
+                message=delegated_tasks.clarification_question,
+                retryable=True,
+            )
+            return {
+                "delegated_tasks": delegated_tasks,
+                "status": "waiting_human",
+                "next_step": "request_human_feedback",
+                "issues": [*state.issues, issue],
+                "human_feedback": HumanFeedback(
+                    status="waiting",
+                    question=delegated_tasks.clarification_question,
+                ),
                 "updated_at": datetime.now(),
             }
 
@@ -126,7 +149,7 @@ class SupervisorPlanner:
             )
             return {
                 "status": "waiting_human",
-                "current_step": "request_human_feedback",
+                "next_step": "request_human_feedback",
                 "issues": [*state.issues, issue],
                 "human_feedback": HumanFeedback(
                     status="waiting",
@@ -147,7 +170,7 @@ class SupervisorPlanner:
         updates: dict[str, Any] = {
             "delegated_tasks": delegated_tasks,
             "status": "dispatching",
-            "current_step": next_step,
+            "next_step": next_step,
             "issues": [issue for issue in state.issues if issue.stage != "planning"],
             "replan_feedback": [],
             "updated_at": datetime.now(),

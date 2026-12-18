@@ -62,13 +62,22 @@ class PlanLLMStrategy:
     ) -> PlanModel:
         """按配置生成计划，并返回经过 Pydantic 校验的模型。"""
         if self.config.mode == "json":
-            payload = await self.generate_plan_payload(prompt, schema.model_json_schema())
+            json_schema = schema.model_json_schema()
+            structured_prompt = (
+                f"{prompt}\n\n"
+                "请严格按照以下 JSON Schema 返回 JSON 对象，使用 schema 中的字段名，"
+                "不要添加额外的顶层包装。\n"
+                f"{json.dumps(json_schema, ensure_ascii=False, indent=2)}"
+            )
+            payload = await self.generate_plan_payload(structured_prompt, json_schema)
             return schema.model_validate(payload)
 
         if self.chat_model_factory is None:
             raise ValueError("结构化规划需要配置 chat_model_factory。")
         model = self.chat_model_factory()
-        result = await model.with_structured_output(schema, method="function_calling").ainvoke(prompt)
+        result = await model.with_structured_output(
+            schema, method="function_calling"
+        ).ainvoke(prompt)
         if not isinstance(result, schema):
             raise TypeError(f"模型未返回有效的 {schema.__name__}。")
         return result
@@ -94,7 +103,7 @@ class PlanLLMStrategy:
 
         if hasattr(output, "__await__"):
             output = await output  # type: ignore[assignment]
-
+            # logger.debug("输出内容: %s", output)
         if isinstance(output, dict):
             logger.info(
                 "llm_plan_generated model_version=%s mode=%s elapsed_ms=%.2f output_type=dict",

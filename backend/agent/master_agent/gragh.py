@@ -15,6 +15,7 @@ from backend.agent.master_agent.nodes.run_policy import run_policy
 from backend.agent.master_agent.nodes.run_spatial_agent import run_spatial_agent
 from backend.agent.master_agent.routes import (
     route_after_human_feedback,
+    route_after_policy,
     route_after_plan,
     route_after_review,
     route_after_spatial,
@@ -59,11 +60,20 @@ def build_master_agent_graph(
         {
             "run_policy": "run_policy",
             "review": "review_evidence",
+            "human": "request_human_feedback",
             "end": END,
         },
     )
 
-    graph.add_edge("run_policy", "review_evidence")
+    graph.add_conditional_edges(
+        "run_policy",
+        route_after_policy,
+        {
+            "review": "review_evidence",
+            "human": "request_human_feedback",
+            "end": END,
+        },
+    )
 
     graph.add_conditional_edges(
         "review_evidence",

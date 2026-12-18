@@ -3,11 +3,12 @@
 from datetime import datetime
 import json
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from backend.agent.base_schemas import DataRef
+from backend.agent.base_schemas import DataRef, build_spatial_coverage_from_scope
 from backend.agent.master_agent.state import (
     HumanFeedback,
     SupervisorIssue,
@@ -146,6 +147,22 @@ def _unique_ids(values: list[str]) -> set[str]:
     return {value for value in values if value}
 
 
+def _join_sentences(values: list[str]) -> str:
+    result = ""
+    for value in values:
+        value = value.strip()
+        if not value:
+            continue
+        if result:
+            result += (
+                " "
+                if result.endswith(("。", "！", "？", "；", ".", "!", "?", ";"))
+                else "；"
+            )
+        result += value
+    return result
+
+
 class SupervisorReportGenerator:
     """将核验后的证据整合为报告内容并使用 Word 模板渲染。"""
 
@@ -218,7 +235,8 @@ class SupervisorReportGenerator:
         spatial_task = state.delegated_tasks.spatial_task
         policy_task = state.delegated_tasks.policy_task
         scope = spatial_task.analysis_scope if spatial_task else {}
-        admin_codes = list(scope.get("admin_codes", [])) if scope else []
+        coverage = build_spatial_coverage_from_scope(scope)
+        admin_codes = list(coverage.admin_codes) if coverage else []
         if not admin_codes and state.spatial_evidence:
             for ref in state.spatial_evidence.output_refs:
                 if ref.spatial_coverage:
@@ -234,20 +252,16 @@ class SupervisorReportGenerator:
         if state.policy_evidence is not None:
             evidence_facts.extend(state.policy_evidence.facts)
         data_basis = list(dict.fromkeys(evidence_facts))
-        data_basis.extend(
-            f"空间数据：{ref.data_name}" for ref in refs if ref.data_name
-        )
+        data_basis.extend(f"空间数据：{ref.data_name}" for ref in refs if ref.data_name)
 
         objective = (
             spatial_task.objective
             if spatial_task
-            else policy_task.objective
-            if policy_task
-            else state.user_request.text
+            else policy_task.objective if policy_task else state.user_request.text
         )
         scope_description = (
-            json.dumps(scope, ensure_ascii=False, sort_keys=True)
-            if scope
+            f"研究范围涉及行政区划代码：{study_area}。"
+            if admin_codes
             else "研究范围以用户任务及已核验空间证据为准。"
         )
         return ReportTaskInfo(
@@ -255,7 +269,8 @@ class SupervisorReportGenerator:
             study_area=study_area,
             objective=objective,
             scope_description=scope_description,
-            data_basis_text="；".join(data_basis) or "当前未提供可补充的数据说明。",
+            data_basis_text=_join_sentences(data_basis)
+            or "当前未提供可补充的数据说明。",
         )
 
     @classmethod
@@ -279,8 +294,12 @@ class SupervisorReportGenerator:
             for item in content.spatial_analysis.spatial_patterns
         )
         for item in content.recommendations:
-            references.append(("监管建议的空间证据", item.spatial_evidence_ids, spatial_ids))
-            references.append(("监管建议的政策证据", item.policy_evidence_ids, policy_ids))
+            references.append(
+                ("监管建议的空间证据", item.spatial_evidence_ids, spatial_ids)
+            )
+            references.append(
+                ("监管建议的政策证据", item.policy_evidence_ids, policy_ids)
+            )
         invalid = [
             f"{label}引用了未知证据 ID：{evidence_id}"
             for label, ids, allowed in references
@@ -339,8 +358,76 @@ class SupervisorReportGenerator:
             output_path = output_dir / f"report_{timestamp}_{suffix}.docx"
             suffix += 1
 
+        report_data = content.model_dump(mode="json")
+        replacements = {
+            **{
+                evidence_id: "相关空间证据"
+                for evidence_id in self._spatial_evidence_ids(state)
+            },
+            **{
+                evidence_id: "相关政策依据"
+                for evidence_id in self._policy_evidence_ids(state)
+            },
+        }
+
+        def clean_prose(value: Any) -> Any:
+            if isinstance(value, str):
+                for evidence_id in sorted(replacements, key=len, reverse=True):
+                    if not evidence_id.isdigit():
+                        value = re.sub(
+                            rf"(?<![A-Za-z0-9_-]){re.escape(evidence_id)}(?![A-Za-z0-9_-])",
+                            lambda match: replacements[evidence_id],
+                            value,
+                        )
+                return value.replace("。；", "。").replace("。;", "。")
+            if isinstance(value, list):
+                return [clean_prose(item) for item in value]
+            if isinstance(value, dict):
+                return {
+                    key: (
+                        item
+                        if key.endswith("_evidence_ids") or key == "policy_evidence_id"
+                        else clean_prose(item)
+                    )
+                    for key, item in value.items()
+                }
+            return value
+
+        report_data = {
+            key: value if key == "policy_sources" else clean_prose(value)
+            for key, value in report_data.items()
+        }
+        for recommendation in report_data["recommendations"]:
+            for field in ("implementation_steps", "verification_needed"):
+                recommendation[field] = [_join_sentences(recommendation[field])]
+
         doc = DocxTemplate(str(self.template_path))
-        doc.render({"report": content.model_dump(mode="json")})
+        doc.init_docx()
+        for paragraph in doc.docx.paragraphs:
+            if "_evidence_ids" in paragraph.text:
+                paragraph._element.getparent().remove(paragraph._element)
+            for field in ("value_text", "definition"):
+                if re.search(rf"\{{\{{\s*metric\.{field}\s*\}}\}}。", paragraph.text):
+                    for metric in report_data["spatial_analysis"]["metrics"]:
+                        metric[field] = metric[field].rstrip().rstrip("。")
+        doc.render({"report": report_data})
+
+        spatial_ids = sorted(self._spatial_evidence_ids(state))
+        policy_ids = sorted(self._policy_evidence_ids(state))
+        for paragraph in doc.docx.paragraphs:
+            if paragraph.text.startswith("附录 A："):
+                for run in paragraph.runs:
+                    run.text = run.text.replace("政策来源清单", "政策来源与证据标识")
+            if paragraph.text.startswith("附录 B："):
+                if spatial_ids:
+                    paragraph.insert_paragraph_before(
+                        f"空间证据标识：{'、'.join(spatial_ids)}"
+                    )
+                if policy_ids:
+                    paragraph.insert_paragraph_before(
+                        f"政策证据标识：{'、'.join(policy_ids)}"
+                    )
+                break
         doc.save(str(output_path))
 
         relative_path = _relative_to_root(output_path)
@@ -373,7 +460,7 @@ class SupervisorReportGenerator:
             )
             return {
                 "status": "failed",
-                "current_step": "finish",
+                "next_step": "finish",
                 "issues": [*state.issues, issue],
                 "updated_at": datetime.now(),
             }
@@ -386,7 +473,7 @@ class SupervisorReportGenerator:
             )
             return {
                 "status": "waiting_human",
-                "current_step": "request_human_feedback",
+                "next_step": "request_human_feedback",
                 "issues": [*state.issues, issue],
                 "human_feedback": HumanFeedback(
                     status="waiting",
@@ -407,7 +494,7 @@ class SupervisorReportGenerator:
             )
             return {
                 "status": "failed",
-                "current_step": "finish",
+                "next_step": "finish",
                 "issues": [*state.issues, issue],
                 "updated_at": datetime.now(),
             }
@@ -420,6 +507,6 @@ class SupervisorReportGenerator:
         return {
             "report_ref": report_ref,
             "status": final_status,
-            "current_step": "finish",
+            "next_step": "finish",
             "updated_at": datetime.now(),
         }

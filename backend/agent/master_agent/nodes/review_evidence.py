@@ -324,7 +324,7 @@ class EvidenceReviewer:
             updates.update(
                 {
                     "status": "waiting_human",
-                    "current_step": "request_human_feedback",
+                    "next_step": "request_human_feedback",
                     "issues": [*base_issues, issue],
                     "human_feedback": HumanFeedback(
                         status="waiting",
@@ -349,7 +349,7 @@ class EvidenceReviewer:
         updates.update(
             {
                 "status": "reporting",
-                "current_step": (
+                "next_step": (
                     "plan_tasks"
                     if validation_status == "partial"
                     else "generate_report"

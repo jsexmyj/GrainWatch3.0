@@ -472,7 +472,7 @@ if __name__ == "__main__":
         "-v", #显示详细测试结果
         "-s", #显示 print 输出
         "-k",
-        "test_05_area_planner_discovers_projection_or_recovers"
+        "test_export_spatial_agent_graph_png"
     ])
     # test_01_quantitative_skill_counts_and_groups()
     # test_02_spatial_and_quantitative_skills_return_combined_evidence()

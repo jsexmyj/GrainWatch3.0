@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.types import interrupt
+from langgraph.utils.runnable import set_config_context
 
-from backend.agent.master_agent.schemas import EvidenceBundle
 from backend.agent.master_agent.state import (
     HumanFeedback,
     SupervisorIssue,
@@ -62,12 +63,6 @@ def _parse_feedback_response(response: Any, question: str) -> HumanFeedback:
     )
 
 
-def _next_step_after_continue(bundle: EvidenceBundle | None) -> tuple[str, str]:
-    if bundle is not None and bundle.validation_status == "passed":
-        return "reporting", "generate_report"
-    return "planning", "plan_tasks"
-
-
 def _apply_feedback(state: SupervisorState, feedback: HumanFeedback) -> dict[str, Any]:
     if feedback.decision == "abort":
         issue = SupervisorIssue(
@@ -78,7 +73,7 @@ def _apply_feedback(state: SupervisorState, feedback: HumanFeedback) -> dict[str
         return {
             "human_feedback": feedback,
             "status": "failed",
-            "current_step": "finish",
+            "next_step": "finish",
             "issues": [*state.issues, issue],
             "updated_at": datetime.now(),
         }
@@ -93,21 +88,22 @@ def _apply_feedback(state: SupervisorState, feedback: HumanFeedback) -> dict[str
         return {
             "human_feedback": feedback,
             "status": "planning",
-            "current_step": "plan_tasks",
+            "next_step": "plan_tasks",
             "replan_feedback": [*state.replan_feedback, issue],
             "updated_at": datetime.now(),
         }
 
-    status, step = _next_step_after_continue(state.evidence_bundle)
     return {
         "human_feedback": feedback,
-        "status": status,
-        "current_step": step,
+        "status": "planning",
+        "next_step": "plan_tasks",
         "updated_at": datetime.now(),
     }
 
 
-def request_human_feedback(state: SupervisorState) -> dict[str, Any]:
+def request_human_feedback(
+    state: SupervisorState, config: RunnableConfig | None = None
+) -> dict[str, Any]:
     """在需要人工决策时暂停图；恢复后根据用户反馈推进流程。"""
 
     if (
@@ -117,15 +113,18 @@ def request_human_feedback(state: SupervisorState) -> dict[str, Any]:
         return _apply_feedback(state, state.human_feedback)
 
     question = _build_question(state)
-    response = interrupt(
-        {
-            "type": "human_feedback",
-            "session_id": state.session_id,
-            "message_id": state.message_id,
-            "run_id": state.run_id,
-            "question": question,
-            "options": ["continue", "replan", "abort"],
-        }
-    )
+    payload = {
+        "type": "human_feedback",
+        "session_id": state.session_id,
+        "message_id": state.message_id,
+        "run_id": state.run_id,
+        "question": question,
+        "options": ["continue", "replan", "abort"],
+    }
+    if config is None:
+        response = interrupt(payload)
+    else:
+        with set_config_context(config) as context:
+            response = context.run(interrupt, payload)
     feedback = _parse_feedback_response(response, question)
     return _apply_feedback(state, feedback)

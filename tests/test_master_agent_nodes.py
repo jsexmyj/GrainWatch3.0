@@ -161,7 +161,7 @@ def _build_state(policy_jurisdiction: str = "330100") -> SupervisorState:
         spatial_evidence=spatial_evidence,
         policy_evidence=policy_evidence,
         status="reviewing_evidence",
-        current_step="validate_evidence",
+        next_step="review_evidence",
     )
 
 
@@ -176,7 +176,7 @@ def test_request_human_feedback_applies_answered_replan() -> None:
 
     updates = request_human_feedback(state)
     assert updates["status"] == "planning"
-    assert updates["current_step"] == "plan_tasks"
+    assert updates["next_step"] == "plan_tasks"
     assert updates["replan_feedback"]
 
 
@@ -185,7 +185,7 @@ def test_review_evidence_detects_admin_conflict() -> None:
     updates = EvidenceReviewer().review_evidence(state)
 
     assert updates["status"] == "waiting_human"
-    assert updates["current_step"] == "request_human_feedback"
+    assert updates["next_step"] == "request_human_feedback"
     bundle = updates["evidence_bundle"]
     assert bundle.validation_status == "blocked"
     assert bundle.conflicts
@@ -202,7 +202,7 @@ def test_review_evidence_single_agent_skips_cross_matching() -> None:
     bundle = updates["evidence_bundle"]
 
     assert updates["status"] == "reporting"
-    assert updates["current_step"] == "generate_report"
+    assert updates["next_step"] == "generate_report"
     assert bundle.validation_status in {"passed", "partial"}
     assert not any("政策适用区域" in item.requirement for item in bundle.conflicts)
     assert not any(
@@ -215,7 +215,7 @@ async def test_generate_report_from_mock_evidence_to_docx() -> None:
     state = _build_state()
     review_updates = EvidenceReviewer().review_evidence(state)
     assert review_updates["status"] == "reporting"
-    assert review_updates["current_step"] == "generate_report"
+    assert review_updates["next_step"] == "generate_report"
 
     reviewed_state = state.model_copy(update=review_updates)
     llm_strategy = FakeReportStrategy()
@@ -225,7 +225,7 @@ async def test_generate_report_from_mock_evidence_to_docx() -> None:
     assert "报告生成模块" in llm_strategy.last_prompt
     assert '"validation_status": "passed"' in llm_strategy.last_prompt
     assert updates["status"] == "success"
-    assert updates["current_step"] == "finish"
+    assert updates["next_step"] == "finish"
 
     report_ref = updates["report_ref"]
     assert report_ref.data_type == "docx"
@@ -245,7 +245,12 @@ async def test_generate_report_from_mock_evidence_to_docx() -> None:
 
     rendered_text = "\n".join(
         [text]
-        + [cell.text for table in doc.tables for row in table.rows for cell in row.cells]
+        + [
+            cell.text
+            for table in doc.tables
+            for row in table.rows
+            for cell in row.cells
+        ]
     )
     assert "{{" not in rendered_text and "{%" not in rendered_text
     assert "耕地用途管控办法" in rendered_text

@@ -48,16 +48,13 @@ from backend.utils.paths import PATHS
 load_dotenv(PATHS.root / ".env", override=False)
 
 
-
 def _build_spatial_evidence() -> tuple[SpatialAgentTask, SpatialAgentEvidence]:
     task = SpatialAgentTask(
         task_id="spatial-task-live-report",
         objective="识别研究区疑似非粮化地块并统计面积与空间分布。",
         analysis_scope={"admin_codes": ["330100"]},
         expected_outputs=["risk_map.shp"],
-        research_period=ResearchPeriod(
-            start=date(2025, 1, 1), end=date(2025, 12, 31)
-        ),
+        research_period=ResearchPeriod(start=date(2025, 1, 1), end=date(2025, 12, 31)),
     )
     evidence = SpatialAgentEvidence(
         task_id=task.task_id,
@@ -89,9 +86,7 @@ def _build_policy_evidence() -> tuple[PolicyAgentTask, PolicyAgentEvidence]:
         task_id="policy-task-live-report",
         objective="检索并提取与耕地用途管控直接相关的现行政策条款。",
         jurisdiction="330100",
-        research_period=ResearchPeriod(
-            start=date(2025, 1, 1), end=date(2025, 12, 31)
-        ),
+        research_period=ResearchPeriod(start=date(2025, 1, 1), end=date(2025, 12, 31)),
     )
     evidence = PolicyAgentEvidence(
         task_id=task.task_id,
@@ -110,9 +105,7 @@ def _build_policy_evidence() -> tuple[PolicyAgentTask, PolicyAgentEvidence]:
                 source_url="https://example.com/policy/live-001",
             )
         ],
-        facts=[
-            "现行测试政策要求对疑似耕地用途变化地块开展影像与现场核查。"
-        ],
+        facts=["现行测试政策要求对疑似耕地用途变化地块开展影像与现场核查。"],
     )
     return task, evidence
 
@@ -144,11 +137,11 @@ def _build_reviewed_state(with_policy: bool) -> SupervisorState:
         spatial_evidence=spatial_evidence,
         policy_evidence=policy_evidence,
         status="reviewing_evidence",
-        current_step="review_evidence",
+        next_step="review_evidence",
     )
     review_updates = EvidenceReviewer().review_evidence(state)
     assert review_updates["status"] == "reporting"
-    assert review_updates["current_step"] == "generate_report"
+    assert review_updates["next_step"] == "generate_report"
     return state.model_copy(update=review_updates)
 
 
@@ -237,7 +230,7 @@ async def test_live_llm_composes_and_renders_complete_report(
     strategy = create_siliconflow_plan_strategy(
         PlanLLMConfig(
             provider="siliconflow",
-            model=os.getenv("SILICONFLOW_MODEL", "deepseek-ai/DeepSeek-V3.2"),
+            model="deepseek-ai/DeepSeek-V3.2",
             mode="json",
             temperature=0,
             max_tokens=8192,
@@ -289,11 +282,14 @@ async def test_live_llm_composes_and_renders_complete_report(
     print(f"structured content: {content_path}")
     print(f"rendered report: {report_path}")
 
+
 if __name__ == "__main__":
-    pytest.main([
-        __file__,
-        "-v",
-        "-s",
-        "-k",
-        "test_live_llm_composes_and_renders_complete_report",
-    ])
+    pytest.main(
+        [
+            __file__,
+            "-v",
+            "-s",
+            "-k",
+            "test_live_llm_composes_and_renders_complete_report",
+        ]
+    )

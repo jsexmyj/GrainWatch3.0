@@ -1,7 +1,7 @@
 """Supervisor状态定义。"""
 
 from datetime import datetime
-from typing import Literal
+from typing import List, Literal
 
 from pydantic import BaseModel, Field
 
@@ -55,6 +55,11 @@ class HumanFeedback(BaseModel):
 class DelegatedTasks(BaseModel):
     """Supervisor 为子智能体分配的任务快照。"""
 
+    clarification_question: str | None = Field(
+        default=None,
+        description="若关键信息不足，返回需要人工补充或确认的问题。",
+    )
+
     spatial_task: SpatialAgentTask | None = Field(
         default=None,
         description="分配给空间子智能体的任务。",
@@ -87,7 +92,7 @@ class SupervisorState(BaseModel):
         "partial",
         "failed",
     ] = "pending"
-    current_step: Literal[
+    next_step: Literal[
         "plan_tasks",
         "run_spatial_agent",
         "run_policy",
@@ -112,15 +117,15 @@ class SupervisorState(BaseModel):
         description="Supervisor 对原始证据核验后的状态与异常项记录。",
     )
 
-    merged_facts: list[str] = Field(
+    merged_facts: List[str] = Field(
         default_factory=list,
         description="用于报告生成的最终事实集合。",
     )
-    output_refs: list[DataRef] = Field(
+    output_refs: List[DataRef] = Field(
         default_factory=list,
         description="空间分析结果等可视化文件索引。",
     )
-    policy_items: list[PolicyItem] = Field(
+    policy_items: List[PolicyItem] = Field(
         default_factory=list,
         description="用于报告引用的政策条款明细（文件名、条款、原文等）。",
     )
@@ -133,12 +138,12 @@ class SupervisorState(BaseModel):
 
     max_replans: int = Field(default=2, ge=0, description="最大重规划次数。")
     replan_count: int = Field(default=0, ge=0, description="已执行的重规划次数。")
-    replan_feedback: list[SupervisorIssue] = Field(
+    replan_feedback: List[SupervisorIssue] = Field(
         default_factory=list,
         description="触发重规划的原因记录。",
     )
 
-    issues: list[SupervisorIssue] = Field(
+    issues: List[SupervisorIssue] = Field(
         default_factory=list,
         description="当前待处理问题。",
     )
